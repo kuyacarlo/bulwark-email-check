@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "gofmt needed for:"
+            echo "$files"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -coverprofile=coverage.out ./...
+
+      - name: Build
+        run: |
+          mkdir -p bin
+          go build -trimpath -ldflags "-s -w -X main.version=ci" -o bin/bwcheck ./cmd/bwcheck
+
+      - name: Self-check clean fixture (strict)
+        run: ./bin/bwcheck check --fail-on warning testdata/clean-minimal.html
+
+      - name: Fix regression fixtures and re-check
+        run: |
+          ./bin/bwcheck fix --out "$RUNNER_TEMP/fixed" \
+            testdata/outreach-original.html \
+            testdata/outreach-bulwark-safe.html \
+            testdata/org-partnership-original.html \
+            testdata/org-partnership-bulwark-safe.html
+          ./bin/bwcheck check --fail-on warning "$RUNNER_TEMP"/fixed/*.html
+
+      - name: Merged-paste fixture still flags duplicate buttons
+        run: |
+          ./bin/bwcheck fix --out "$RUNNER_TEMP/merged" testdata/outreach-merged-broken.html
+          if ./bin/bwcheck check "$RUNNER_TEMP/merged/outreach-merged-broken.html"; then
+            echo "expected B009 duplicate-button warnings"
+            exit 1
+          fi
+
+      - name: Check JSON output
+        run: |
+          ./bin/bwcheck check --format json --fail-on none testdata/clean-minimal.html > "$RUNNER_TEMP/report.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["summary"]["files"] == 1 and d["summary"]["errors"] == 0' "$RUNNER_TEMP/report.json"

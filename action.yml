@@ -1,0 +1,55 @@
+name: Bulwark Email Check
+description: Verify and optionally autofix HTML emails for Bulwark-safe patterns.
+author: kuyacarlo
+branding:
+  icon: mail
+  color: yellow
+
+inputs:
+  paths:
+    description: Space-separated files or directories to check.
+    required: false
+    default: "."
+  fail-on:
+    description: Exit non-zero at this severity or above (warning, error, or none).
+    required: false
+    default: "warning"
+  fix:
+    description: If "true", apply autofixes in place before checking.
+    required: false
+    default: "false"
+  format:
+    description: Output format (text or json).
+    required: false
+    default: "text"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+
+    - name: Build bwcheck
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH"
+        go build -trimpath -o "$RUNNER_TEMP/bwcheck" ./cmd/bwcheck
+
+    - name: Run bwcheck
+      shell: bash
+      env:
+        BWCHECK_PATHS: ${{ inputs.paths }}
+        BWCHECK_FAIL_ON: ${{ inputs.fail-on }}
+        BWCHECK_FIX: ${{ inputs.fix }}
+        BWCHECK_FORMAT: ${{ inputs.format }}
+      run: |
+        set -euo pipefail
+        read -r -a paths <<< "$BWCHECK_PATHS"
+        if [ "$BWCHECK_FIX" = "true" ]; then
+          "$RUNNER_TEMP/bwcheck" fix --write --fail-on "$BWCHECK_FAIL_ON" "${paths[@]}"
+        fi
+        "$RUNNER_TEMP/bwcheck" check --format "$BWCHECK_FORMAT" --fail-on "$BWCHECK_FAIL_ON" "${paths[@]}"
