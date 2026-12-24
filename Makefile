@@ -2,11 +2,14 @@ BINARY := bwcheck
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test vet fmt fmt-check check-fixtures clean
+.PHONY: build test vet fmt fmt-check check-fixtures srpm clean
 
 build:
 	mkdir -p bin
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/bwcheck
+
+srpm:
+	./packaging/build-srpm.sh
 
 test:
 	go test -race ./...

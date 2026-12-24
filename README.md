@@ -9,6 +9,17 @@ takeaways against Bulwark webmail's source and caniemail data. See
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for the source evidence behind
 each rule.
 
+## Install on Fedora (COPR)
+
+```sh
+sudo dnf copr enable kuya-carlo/bwcheck
+sudo dnf install bwcheck
+```
+
+The project builds for Fedora 44, 45, and Rawhide (x86_64 chroots). See
+[`packaging/README.md`](packaging/README.md) for building an SRPM and
+submitting builds.
+
 ## Quick start
 
 ```sh
