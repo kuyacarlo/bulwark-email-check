@@ -25,6 +25,7 @@ fmt-check:
 
 check-fixtures: build
 	./bin/$(BINARY) check --fail-on warning testdata/clean-minimal.html
+	./bin/$(BINARY) check --fail-on warning --targets all testdata/clean-minimal.html
 	rm -rf /tmp/bwcheck-fixtures && mkdir -p /tmp/bwcheck-fixtures
 	./bin/$(BINARY) fix --out /tmp/bwcheck-fixtures \
 		testdata/outreach-original.html \

@@ -21,7 +21,19 @@ const (
 	RuleButtonSpacer     = "B007"
 	RuleMalformedHTML    = "B008"
 	RuleDuplicateLink    = "B009"
+
+	// Email-client compatibility rules backed by caniemail data.
+	RuleCSSSupport        = "C001"
+	RuleHTMLSupport       = "C002"
+	RuleGmailClipping     = "G001"
+	RuleOutlookBackground = "O001"
 )
+
+// Options selects which target profiles to check. Empty Targets means Bulwark
+// only.
+type Options struct {
+	Targets []string
+}
 
 // Finding is a single verification result.
 type Finding struct {
@@ -30,11 +42,16 @@ type Finding struct {
 	Line     int      `json:"line,omitempty"`
 	Message  string   `json:"message"`
 	Fixable  bool     `json:"fixable"`
+	// Targets lists the email-client targets affected by this finding.
+	Targets []string `json:"targets,omitempty"`
+	// Feature is the caniemail feature slug behind a compatibility finding.
+	Feature string `json:"feature,omitempty"`
 }
 
 // Report is the result of checking one file.
 type Report struct {
 	Path     string    `json:"path"`
+	Targets  []string  `json:"targets,omitempty"`
 	Findings []Finding `json:"findings"`
 }
 
@@ -114,5 +131,29 @@ var Rules = []RuleInfo{
 		Severity: SeverityWarning,
 		Summary:  "Exact duplicate links/buttons (same href and text) often mean old and new markup were merged during paste.",
 		Fix:      "Not autofixable; review and remove the duplicated clipboard fragment.",
+	},
+	{
+		ID:       RuleCSSSupport,
+		Severity: SeverityWarning,
+		Summary:  "CSS feature (flex/grid, position, transform, variables, gradients, etc.) is unsupported or partial in one or more selected email-client targets, per caniemail.",
+		Fix:      "Not autofixable; provide table-based or inline fallbacks for the affected clients. Requires --targets with at least one provider.",
+	},
+	{
+		ID:       RuleHTMLSupport,
+		Severity: SeverityWarning,
+		Summary:  "HTML element or attribute (<video>, <picture>, srcset, <style>, etc.) is unsupported or partial in one or more selected email-client targets, per caniemail.",
+		Fix:      "Not autofixable; provide fallback markup or accept degradation. Requires --targets with at least one provider.",
+	},
+	{
+		ID:       RuleGmailClipping,
+		Severity: SeverityWarning,
+		Summary:  "Message HTML exceeds Gmail's ~102 KB clipping threshold (102,400 bytes; heuristic).",
+		Fix:      "Not autofixable; reduce HTML size or move content behind links. Requires the gmail target.",
+	},
+	{
+		ID:       RuleOutlookBackground,
+		Severity: SeverityWarning,
+		Summary:  "CSS background-image is ignored by Outlook on Windows desktop and no VML fallback (<v:rect>/<v:fill>) was found.",
+		Fix:      "Not autofixable; add a VML background fallback or accept a missing background. Requires the outlook target.",
 	},
 }

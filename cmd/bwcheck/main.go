@@ -23,17 +23,22 @@ Usage:
   bwcheck check [flags] <file-or-dir>...
   bwcheck fix   [flags] <file-or-dir>...
   bwcheck rules
+  bwcheck targets
   bwcheck version
 
 Commands:
-  check    Report Bulwark-safety findings. Exits 1 when findings meet --fail-on (default: warning).
-  fix      Apply deterministic autofixes. Dry-run by default; use --write or --out DIR.
+  check    Report findings. Exits 1 when findings meet --fail-on (default: warning).
+  fix      Apply deterministic Bulwark autofixes. Dry-run by default; use --write or --out DIR.
   rules    List rule IDs, severities, and what they check/fix.
+  targets  List compatibility target profiles (--targets).
   version  Print version.
 
 Check flags:
   --format text|json     Output format (default text).
   --fail-on warning|error|none   Exit 1 at this severity or above (default warning).
+  --targets LIST         Comma-separated profiles: bulwark (default), all, or
+                         gmail, outlook, apple-mail, yahoo, samsung-email,
+                         thunderbird, protonmail, fastmail.
 
 Fix flags:
   --write                Overwrite input files in place (atomic rename).
@@ -41,6 +46,7 @@ Fix flags:
   --format text|json     Output format (default text).
   --fail-on none|warning|error   Exit 1 if remaining findings meet threshold (default none).
   --verbose              List every applied fix even when writing.
+  --targets LIST         Profiles for the remaining-findings report (default bulwark).
 `
 
 func main() {
@@ -62,6 +68,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "%s  %-7s  %s\n", r.ID, r.Severity, r.Summary)
 			fmt.Fprintf(stdout, "               fix: %s\n", r.Fix)
 		}
+		return 0
+	case "targets":
+		fmt.Fprintln(stdout, "bulwark  Bulwark webmail sanitizer/editor safety (default)")
+		for _, t := range emailcheck.ProviderTargets {
+			fmt.Fprintf(stdout, "%-15s  %s inbox compatibility (caniemail)\n", t.ID, t.Name)
+		}
+		fmt.Fprintln(stdout, "all      bulwark plus all provider targets above")
 		return 0
 	case "version", "--version", "-version":
 		fmt.Fprintf(stdout, "bwcheck %s\n", version)
@@ -173,7 +186,13 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	format := fs.String("format", "text", "text or json")
 	failOnFlag := fs.String("fail-on", "warning", "warning, error, or none")
+	targetsFlag := fs.String("targets", "bulwark", "comma-separated target profiles")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	targets, err := emailcheck.ParseTargets(*targetsFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	failOn, failEnabled, err := parseFailOn(*failOnFlag)
@@ -201,7 +220,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			ioFailed = true
 			continue
 		}
-		report := emailcheck.Analyze(src, in.path)
+		report := emailcheck.AnalyzeWithOptions(src, in.path, emailcheck.Options{Targets: targets})
 		reports = append(reports, report)
 		errs, warns := report.Counts()
 		summary.Files++
@@ -286,7 +305,13 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	format := flags.String("format", "text", "text or json")
 	failOnFlag := flags.String("fail-on", "none", "none, warning, or error")
 	verbose := flags.Bool("verbose", false, "list every applied fix")
+	targetsFlag := flags.String("targets", "bulwark", "comma-separated target profiles")
 	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	targets, err := emailcheck.ParseTargets(*targetsFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	if *write && *outDir != "" {
@@ -318,7 +343,7 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 			ioFailed = true
 			continue
 		}
-		res, err := emailcheck.Fix(src)
+		res, err := emailcheck.FixWithOptions(src, emailcheck.Options{Targets: targets})
 		if err != nil {
 			fmt.Fprintf(stderr, "fix %s: %v\n", in.path, err)
 			ioFailed = true

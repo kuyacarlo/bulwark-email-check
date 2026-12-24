@@ -1,0 +1,18 @@
+- id: bwcheck
+  name: bwcheck
+  description: Verify HTML emails for Bulwark-safe patterns and email-client compatibility.
+  entry: bwcheck check
+  language: golang
+  types: [html]
+  pass_filenames: true
+  minimum_pre_commit_version: "2.9.0"
+
+- id: bwcheck-fix
+  name: bwcheck (autofix)
+  description: Apply deterministic Bulwark autofixes in place (manual stage).
+  entry: bwcheck fix --write --verbose
+  language: golang
+  types: [html]
+  pass_filenames: true
+  stages: [manual]
+  minimum_pre_commit_version: "2.9.0"

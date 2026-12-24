@@ -22,6 +22,10 @@ inputs:
     description: Output format (text or json).
     required: false
     default: "text"
+  targets:
+    description: Comma-separated compatibility targets (bulwark, all, or provider IDs like gmail, outlook, apple-mail).
+    required: false
+    default: "bulwark"
 
 runs:
   using: composite
@@ -46,10 +50,11 @@ runs:
         BWCHECK_FAIL_ON: ${{ inputs.fail-on }}
         BWCHECK_FIX: ${{ inputs.fix }}
         BWCHECK_FORMAT: ${{ inputs.format }}
+        BWCHECK_TARGETS: ${{ inputs.targets }}
       run: |
         set -euo pipefail
         read -r -a paths <<< "$BWCHECK_PATHS"
         if [ "$BWCHECK_FIX" = "true" ]; then
-          "$RUNNER_TEMP/bwcheck" fix --write --fail-on "$BWCHECK_FAIL_ON" "${paths[@]}"
+          "$RUNNER_TEMP/bwcheck" fix --write --fail-on "$BWCHECK_FAIL_ON" --targets "$BWCHECK_TARGETS" "${paths[@]}"
         fi
-        "$RUNNER_TEMP/bwcheck" check --format "$BWCHECK_FORMAT" --fail-on "$BWCHECK_FAIL_ON" "${paths[@]}"
+        "$RUNNER_TEMP/bwcheck" check --format "$BWCHECK_FORMAT" --fail-on "$BWCHECK_FAIL_ON" --targets "$BWCHECK_TARGETS" "${paths[@]}"

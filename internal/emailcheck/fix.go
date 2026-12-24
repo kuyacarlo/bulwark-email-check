@@ -22,6 +22,13 @@ type FixResult struct {
 // exists. It returns the rewritten document plus the fixes applied and any
 // findings that remain.
 func Fix(src []byte) (FixResult, error) {
+	return FixWithOptions(src, Options{})
+}
+
+// FixWithOptions is Fix with target selection for the remaining-findings
+// report. Bulwark autofixes always run; --targets does not change what fix
+// rewrites.
+func FixWithOptions(src []byte, opts Options) (FixResult, error) {
 	root, lines, err := parseDocument(src)
 	if err != nil {
 		return FixResult{}, err
@@ -254,7 +261,7 @@ func Fix(src []byte) (FixResult, error) {
 	}
 	out := buf.Bytes()
 	res.Output = out
-	res.Remaining = Analyze(out, "").Findings
+	res.Remaining = AnalyzeWithOptions(out, "", opts).Findings
 	return res, nil
 }
 

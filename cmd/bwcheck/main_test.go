@@ -113,3 +113,90 @@ func TestFixCommands(t *testing.T) {
 		t.Fatalf("expected exit 2 for unknown command, got %d", code)
 	}
 }
+
+func TestTargetsFlagAndJSON(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"check", "--targets", "gmail,outlook", testdata("provider-issues.html")}, &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 on provider warnings, got %d, stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "C001") || !strings.Contains(stdout.String(), "O001") {
+		t.Fatalf("expected C001 and O001 in text output:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code := run([]string{"check", "--format", "json", "--fail-on", "none", "--targets", "gmail,outlook", testdata("provider-issues.html")}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("json check exit = %d, stderr=%s", code, stderr.String())
+	}
+	var parsed jsonCheckOutput
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, stdout.String())
+	}
+	if len(parsed.Files) != 1 {
+		t.Fatalf("expected one file, got %d", len(parsed.Files))
+	}
+	report := parsed.Files[0]
+	if strings.Join(report.Targets, ",") != "gmail,outlook" {
+		t.Fatalf("report targets = %v", report.Targets)
+	}
+	foundC001 := false
+	for _, f := range report.Findings {
+		if f.Rule == "C001" {
+			foundC001 = true
+			if f.Feature == "" || len(f.Targets) == 0 {
+				t.Fatalf("C001 finding missing feature/targets metadata: %#v", f)
+			}
+		}
+	}
+	if !foundC001 {
+		t.Fatalf("expected C001 in JSON findings: %#v", report.Findings)
+	}
+
+	// Default target remains Bulwark only: no provider rules in output.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"check", "--format", "json", "--fail-on", "none", testdata("provider-issues.html")}, &stdout, &stderr); code != 0 {
+		t.Fatalf("default check exit = %d", code)
+	}
+	parsed = jsonCheckOutput{}
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	for _, f := range parsed.Files[0].Findings {
+		if f.Rule == "C001" || f.Rule == "O001" || f.Rule == "C002" || f.Rule == "G001" {
+			t.Fatalf("provider rule emitted under default target: %#v", f)
+		}
+	}
+}
+
+func TestTargetsValidationAndCommand(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"check", "--targets", "bogus", testdata("clean-minimal.html")}, &stdout, &stderr); code != 2 {
+		t.Fatalf("invalid target exit = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "unknown target") {
+		t.Fatalf("expected unknown target error, stderr=%s", stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"targets"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("targets command exit = %d", code)
+	}
+	for _, want := range []string{"bulwark", "gmail", "outlook", "apple-mail", "yahoo", "all"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("targets output missing %q:\n%s", want, stdout.String())
+		}
+	}
+
+	// fix accepts --targets and reports provider findings as remaining.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"fix", "--targets", "outlook", testdata("provider-issues.html")}, &stdout, &stderr); code != 0 {
+		t.Fatalf("fix dry-run exit = %d, stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "O001") {
+		t.Fatalf("fix remaining output missing O001:\n%s", stdout.String())
+	}
+}

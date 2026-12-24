@@ -42,6 +42,18 @@ jobs:
       - name: Self-check clean fixture (strict)
         run: ./bin/bwcheck check --fail-on warning testdata/clean-minimal.html
 
+      - name: Self-check clean fixture against all targets
+        run: ./bin/bwcheck check --fail-on warning --targets all testdata/clean-minimal.html
+
+      - name: Provider compatibility fixture
+        run: |
+          ./bin/bwcheck check --format json --fail-on none --targets gmail,outlook testdata/provider-issues.html > "$RUNNER_TEMP/provider.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); f=d["files"][0]; rules={x["rule"] for x in f["findings"]}; assert {"C001","C002","O001"} <= rules, rules; assert f["targets"] == ["gmail","outlook"], f["targets"]' "$RUNNER_TEMP/provider.json"
+
+      - name: Validate pre-commit hooks
+        run: |
+          python3 -c 'import yaml; hooks=yaml.safe_load(open(".pre-commit-hooks.yaml")); ids={h["id"] for h in hooks}; assert {"bwcheck","bwcheck-fix"} <= ids, ids'
+
       - name: Fix regression fixtures and re-check
         run: |
           ./bin/bwcheck fix --out "$RUNNER_TEMP/fixed" \
