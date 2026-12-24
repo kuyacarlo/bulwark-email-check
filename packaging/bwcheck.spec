@@ -1,5 +1,5 @@
 Name:           bwcheck
-Version:        1.0.0
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        Verifier and autofixer for Bulwark-safe HTML emails
 
@@ -56,6 +56,9 @@ install -Dpm 0755 bin/bwcheck %{buildroot}%{_bindir}/bwcheck
 %{_bindir}/bwcheck
 
 %changelog
+* Thu Dec 24 2026 kuya-carlo <106532351+kuya-carlo@users.noreply.github.com> - 1.1.0-1
+- Release 1.1.0 (container image published to GHCR)
+
 * Thu Dec 24 2026 kuya-carlo <106532351+kuya-carlo@users.noreply.github.com> - 1.0.0-1
 - Release 1.0.0
 

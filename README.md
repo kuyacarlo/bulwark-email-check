@@ -20,6 +20,32 @@ The project builds for Fedora 44, 45, and Rawhide (x86_64 chroots). See
 [`packaging/README.md`](packaging/README.md) for building an SRPM and
 submitting builds.
 
+## Container (Docker / Podman)
+
+A multi-arch image (`linux/amd64`, `linux/arm64`) is published to GitHub
+Container Registry on release tags. The entrypoint is `bwcheck`, so arguments
+after the image name are normal CLI commands:
+
+```sh
+# Check every HTML file under emails/ from the current directory
+podman run --rm -v "$PWD:/work:Z" -w /work \
+  ghcr.io/kuyacarlo/bulwark-email-check check emails/
+
+# Check a single file
+podman run --rm -v ./email.html:/email.html:Z \
+  ghcr.io/kuyacarlo/bulwark-email-check check /email.html
+
+# Autofix in place (same-volume mount keeps writes on the mounted files)
+podman run --rm -v "$PWD:/work:Z" -w /work \
+  ghcr.io/kuyacarlo/bulwark-email-check fix --write emails/
+```
+
+Replace `podman` with `docker` on non-SELinux systems (drop `:Z` if your
+runtime does not support it). With Docker, add `--user "$(id -u):$(id -g)"`
+when using `fix --write` so rewritten files stay owned by you.
+
+Build the image locally with `podman build -t bwcheck .` (or `docker build`).
+
 ## Quick start
 
 ```sh
@@ -140,10 +166,11 @@ Notes:
   tags (`vX.Y.Z`) it tests, cross-compiles linux/darwin/windows amd64+arm64
   archives with checksums, and publishes a GitHub release. Moving major tags
   (`v1`) are skipped, and assets are uploaded to an existing release if one was
-  created in the web UI.
+  created in the web UI. It also builds and pushes the multi-arch container
+  image to `ghcr.io/kuyacarlo/bulwark-email-check`.
 - [`action.yml`](action.yml): reusable composite GitHub Action.
-- [`.github/dependabot.yml`](.github/dependabot.yml): weekly Go module and
-  Actions updates.
+- [`.github/dependabot.yml`](.github/dependabot.yml): weekly Go module,
+  Actions, and Docker base image updates.
 
 ## Fixtures and real-template findings
 
