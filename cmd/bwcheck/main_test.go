@@ -200,3 +200,24 @@ func TestTargetsValidationAndCommand(t *testing.T) {
 		t.Fatalf("fix remaining output missing O001:\n%s", stdout.String())
 	}
 }
+
+func TestPreCommitHooksManifest(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".pre-commit-hooks.yaml"))
+	if err != nil {
+		t.Fatalf("read .pre-commit-hooks.yaml: %v", err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"- id: bwcheck\n",
+		"- id: bwcheck-fix\n",
+		"entry: bwcheck check",
+		"entry: bwcheck fix --write --verbose",
+		"language: golang",
+		"types: [html]",
+		"stages: [manual]",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("pre-commit hooks manifest missing %q", want)
+		}
+	}
+}

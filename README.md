@@ -261,9 +261,9 @@ printf '%s\n' "$files" | xargs -r bwcheck check --fail-on warning --targets bulw
 ## CI/CD
 
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml): format, vet, `go test
-  -race`, build, strict self-check of the clean fixture (Bulwark and `all`
-  targets), fixture fix/re-check regression, provider fixture assertions,
-  pre-commit hook validation, and JSON output smoke test.
+  -race` (including provider-target, clean-`all`, and pre-commit manifest
+  tests), build, strict self-check of the clean fixture, fixture fix/re-check
+  regression, and JSON output smoke test.
 - [`.github/workflows/release.yml`](.github/workflows/release.yml): on version
   tags (`vX.Y.Z`) it tests, cross-compiles linux/darwin/windows amd64+arm64
   archives with checksums, and publishes a GitHub release. Moving major tags
