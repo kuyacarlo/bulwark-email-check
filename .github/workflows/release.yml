@@ -6,11 +6,32 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      is_version_tag: ${{ steps.check.outputs.is_version_tag }}
+    steps:
+      - name: Check version tag
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "is_version_tag=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_version_tag=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping release for non-version tag: $TAG" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  release:
+    needs: prepare
+    if: needs.prepare.outputs.is_version_tag == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -28,6 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          BUILD_VERSION="${VERSION#v}"
           targets=(
             "linux amd64"
             "linux arm64"
@@ -44,7 +66,7 @@ jobs:
             ext=""
             if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
-              go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+              go build -trimpath -ldflags "-s -w -X main.version=${BUILD_VERSION}" \
               -o "${outdir}/bwcheck${ext}" ./cmd/bwcheck
             cp README.md "$outdir/"
             if [ "$GOOS" = "windows" ]; then
@@ -61,5 +83,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ github.ref_name }}
         run: |
-          gh release create "$VERSION" dist/*.tar.gz dist/*.zip dist/checksums.txt \
-            --title "$VERSION" --generate-notes
+          set -euo pipefail
+          assets=(dist/*.tar.gz dist/*.zip dist/checksums.txt)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            # The release may already exist when it was created in the web UI
+            # (for example to publish the action to GitHub Marketplace).
+            gh release upload "$VERSION" "${assets[@]}" --clobber
+            echo "Uploaded assets to existing release $VERSION"
+          else
+            gh release create "$VERSION" "${assets[@]}" \
+              --title "$VERSION" --generate-notes
+          fi

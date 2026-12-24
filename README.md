@@ -82,36 +82,68 @@ Exit codes:
   rendering, hidden preheader preview text behavior outside Bulwark, or your
   mail provider's link-tracking rewrites.
 
+## GitHub Actions
+
+Use the composite action directly; it builds `bwcheck` from source and does not
+need a `setup-go` step in your workflow:
+
+```yaml
+name: Email checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  bulwark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kuyacarlo/bulwark-email-check@v1
+        with:
+          paths: emails/ templates/   # files or directories, space-separated
+          fail-on: warning            # warning, error, or none
+```
+
+Inputs: `paths` (default `.`), `fail-on` (default `warning`), `format` (`text`
+or `json`), `fix` (`true` to rewrite files in place before checking).
+
+Notes:
+
+- Pin `@v1` to follow 1.x releases, or pin the exact tag (`@v1.0.0`) or a full
+  commit SHA for a frozen workflow.
+- `fix: true` edits files in the runner's workspace in place. If you need the
+  fixed HTML afterwards, commit it or upload it as an artifact in a later step.
+- Tested on `ubuntu-latest`. macOS runners should work; Windows runners are not
+  tested.
+- `check` exits 1 when findings meet `fail-on`. Use `fail-on: error` to block
+  only on structural or forbidden-element errors (B001 body elements and B008),
+  or `fail-on: none` to report without failing.
+
+### Use the CLI directly
+
+```yaml
+- uses: actions/setup-go@v7
+  with:
+    go-version: "1.26"
+- run: go install github.com/kuyacarlo/bulwark-email-check/cmd/bwcheck@latest
+- run: bwcheck check --fail-on warning templates/
+```
+
 ## CI/CD
 
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml): format, vet, `go test
   -race`, build, strict self-check of the clean fixture, fixture fix/re-check
   regression, and JSON output smoke test.
-- [`.github/workflows/release.yml`](.github/workflows/release.yml): on `v*` tags,
-  tests, cross-compiles linux/darwin/windows amd64+arm64 archives with
-  checksums, and publishes a GitHub release with `gh`.
+- [`.github/workflows/release.yml`](.github/workflows/release.yml): on version
+  tags (`vX.Y.Z`) it tests, cross-compiles linux/darwin/windows amd64+arm64
+  archives with checksums, and publishes a GitHub release. Moving major tags
+  (`v1`) are skipped, and assets are uploaded to an existing release if one was
+  created in the web UI.
 - [`action.yml`](action.yml): reusable composite GitHub Action.
 - [`.github/dependabot.yml`](.github/dependabot.yml): weekly Go module and
   Actions updates.
-
-Example workflow step using the local CLI:
-
-```yaml
-- uses: actions/setup-go@v5
-  with:
-    go-version-file: go.mod
-- run: go install github.com/kuyacarlo/bulwark-email-check/cmd/bwcheck@latest
-- run: bwcheck check --fail-on warning templates/
-```
-
-Or as a reusable action in another repository:
-
-```yaml
-- uses: kuyacarlo/bulwark-email-check@v1
-  with:
-    paths: emails/
-    fail-on: warning
-```
 
 ## Fixtures and real-template findings
 
