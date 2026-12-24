@@ -44,3 +44,50 @@ This tool was built from a claim-by-claim verification of
 - **Autofix is deterministic, not magic.** It cannot recover missing copy or
   rewrite arbitrary CSS. It re-renders through an HTML5 parser, so diff noise
   from serialization is expected.
+
+## Email-client compatibility targets (C001, C002, G001, O001)
+
+Provider checks use a vendored, unmodified snapshot of the caniemail dataset:
+
+- Source: <https://www.caniemail.com/api/data.json> (API version 1.0.4, last
+  update date 2026-09-16), fetched 2026-12-24.
+- SHA-256: `7328f873fae3bb24455d10bf3005464b2af12cbbcc5b54da51683d4911235628`.
+- License: MIT (caniemail, Copyright (c) 2019 Rémi Parmentier); license text is
+  kept at `internal/emailcheck/data/caniemail.LICENSE`.
+- Embedded into the binary with `go:embed` so checks stay offline and
+  deterministic. Refresh procedure: see `internal/emailcheck/data/README.md`.
+
+| Rule | Evidence basis |
+| --- | --- |
+| C001 CSS support | `cssFeaturesForDecl` maps inline style declarations and `<style>` block declarations/at-rules to caniemail feature slugs (`css-display-flex`, `css-position`, `css-transform`, `css-variables`, `css-linear-gradient`, `css-at-media`, etc.). For each client, the latest recorded status of each platform is aggregated from the dataset (`y` supported, `a` partial, `n` unsupported, `u` unknown). A finding is emitted only when a selected client has at least one platform that is not fully supported; the message lists those platforms and the slug. |
+| C002 HTML support | Maps elements (`<video>`, `<audio>`, `<picture>`, `<svg>`, `<object>`, `<form>`, `<select>`, `<textarea>`, `<dialog>`, `<marquee>`, `<meter>`, `<progress>`, `<ruby>`, `<base>`, `<link>`, `<style>`, `<input>` by type) and attributes (`srcset`, `popover`, `loading`) to caniemail feature slugs using the same aggregation. |
+| G001 Gmail clipping | Heuristic from the widely documented Gmail clipping behavior at ~102 KB: fires when the gmail target is selected and the HTML source is larger than 102,400 bytes. It does not measure the encoded MIME size or predict whether Gmail actually clips. |
+| O001 Outlook background-image | caniemail `css-background-image` records Outlook Windows desktop as unsupported (`n`). Rule fires when the outlook target is selected, the source uses `background-image`/`background` with `url(...)`, and no VML background (`<v:rect>`, `<v:fill>`, `<v:background>`) exists anywhere in the document. |
+
+Target set and rationale:
+
+- `gmail`, `outlook`, `apple-mail`, `yahoo` — the largest inbox clients by
+  open/user share; expected defaults for any email-compatibility check.
+- `samsung-email`, `thunderbird`, `protonmail`, `fastmail` — large secondary
+  clients and developer/privacy-focused audiences.
+- `all` selects Bulwark plus all eight provider targets. Other caniemail client
+  IDs are accepted by `--targets` for niche/country-specific coverage.
+
+Fixtures and tests:
+
+- `testdata/clean-minimal.html` has zero findings for Bulwark and for `all`
+  provider targets (regression guard for false positives).
+- `testdata/provider-issues.html` exercises C001 (flex, grid, position,
+  `@media`, `<style>`), C002 (`<video>`, `<style>`), and O001 (two
+  `background-image` uses with no VML). Tests assert affected targets/platform
+  messages; the gmail clipping test constructs a >102 KB document.
+
+Caveats:
+
+- caniemail records documented feature support per platform version, not live
+  rendering. Some entries are several years old and clients change; the matrix
+  is a warning system, not a Litmus/Email-on-Acid replacement.
+- Aggregation takes the latest recorded version per platform; mixed/partial
+  platform results are reported rather than collapsed to a single pass/fail.
+- Provider findings are intentionally **not autofixed**: changing unsupported
+  layout CSS deterministically is not generally safe.

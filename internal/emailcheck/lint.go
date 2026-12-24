@@ -14,9 +14,21 @@ var forbiddenBodyElements = map[string]bool{
 	"meta": true, "link": true, "base": true,
 }
 
-// Analyze verifies src and returns all findings for path.
+// Analyze verifies src for Bulwark-safety and returns all findings for path.
 func Analyze(src []byte, path string) Report {
+	return AnalyzeWithOptions(src, path, Options{})
+}
+
+// AnalyzeWithOptions verifies src against the requested target profiles.
+// With no targets it behaves like Analyze (Bulwark only).
+func AnalyzeWithOptions(src []byte, path string, opts Options) Report {
+	bulwark, clients := resolveTargets(opts.Targets)
 	report := Report{Path: path, Findings: []Finding{}}
+	if len(opts.Targets) > 0 {
+		report.Targets = resolvedTargetIDs(bulwark, clients)
+	}
+
+	// Structural validity matters for every target.
 	report.Findings = append(report.Findings, checkStructure(src)...)
 
 	root, lines, err := parseDocument(src)
@@ -25,9 +37,43 @@ func Analyze(src []byte, path string) Report {
 			Rule: RuleMalformedHTML, Severity: SeverityError,
 			Message: "could not parse HTML: " + err.Error(), Fixable: false,
 		})
+		sortFindings(report.Findings)
 		return report
 	}
 
+	if bulwark {
+		report.Findings = append(report.Findings, analyzeBulwark(root, lines)...)
+	}
+	if len(clients) > 0 {
+		report.Findings = append(report.Findings, analyzeProviders(src, root, lines, clients)...)
+	}
+	sortFindings(report.Findings)
+	return report
+}
+
+func sortFindings(findings []Finding) {
+	sort.SliceStable(findings, func(i, j int) bool {
+		li, lj := findings[i].Line, findings[j].Line
+		if li == 0 {
+			li = 1 << 30
+		}
+		if lj == 0 {
+			lj = 1 << 30
+		}
+		return li < lj
+	})
+}
+
+func resolvedTargetIDs(bulwark bool, clients []string) []string {
+	var out []string
+	if bulwark {
+		out = append(out, "bulwark")
+	}
+	return append(out, clients...)
+}
+
+func analyzeBulwark(root *html.Node, lines map[*html.Node]int) []Finding {
+	findings := []Finding{}
 	// Collect hidden classes from all <style> blocks before we reason about
 	// hidden elements.
 	hiddenClasses := map[string]bool{}
@@ -40,7 +86,7 @@ func Analyze(src []byte, path string) Report {
 	}
 
 	add := func(rule string, sev Severity, line int, fixable bool, format string, args ...any) {
-		report.Findings = append(report.Findings, Finding{
+		findings = append(findings, Finding{
 			Rule: rule, Severity: sev, Line: line, Fixable: fixable,
 			Message: fmt.Sprintf(format, args...),
 		})
@@ -192,17 +238,7 @@ func Analyze(src []byte, path string) Report {
 			len(group), snippet(parts[1], 40), snippet(parts[0], 80))
 	}
 
-	sort.SliceStable(report.Findings, func(i, j int) bool {
-		li, lj := report.Findings[i].Line, report.Findings[j].Line
-		if li == 0 {
-			li = 1 << 30
-		}
-		if lj == 0 {
-			lj = 1 << 30
-		}
-		return li < lj
-	})
-	return report
+	return findings
 }
 
 func isHiddenElement(n *html.Node, hiddenClasses map[string]bool) bool {

@@ -2,7 +2,9 @@
 
 `bwcheck` is a Go CLI that checks HTML emails for patterns Bulwark's sanitizer
 and rich-text editor strip, flatten, or re-normalize, and applies deterministic
-autofixes where a safe transform exists.
+autofixes where a safe transform exists. It can also check compatibility
+against real email clients (Gmail, Outlook, Apple Mail, Yahoo, and more) using
+the caniemail feature-support dataset.
 
 It encodes the findings from checking the "Making HTML Emails Bulwark-Safe"
 takeaways against Bulwark webmail's source and caniemail data. See
@@ -66,8 +68,12 @@ bwcheck fix email.html
 bwcheck fix --out fixed/ email.html
 bwcheck fix --write email.html
 
-# Rule catalog
+# Rule catalog and target list
 bwcheck rules
+bwcheck targets
+
+# Check inbox compatibility for specific clients
+bwcheck check --targets gmail,outlook,apple-mail email.html
 ```
 
 Exit codes:
@@ -79,8 +85,69 @@ Exit codes:
 | `2` | Usage or I/O error |
 
 `check` flags: `--format text|json`, `--fail-on warning|error|none` (default
-`warning`). `fix` flags: `--write`, `--out DIR`, `--format text|json`,
-`--fail-on none|warning|error` (default `none`), `--verbose`.
+`warning`), `--targets LIST` (default `bulwark`). `fix` flags: `--write`,
+`--out DIR`, `--format text|json`, `--fail-on none|warning|error` (default
+`none`), `--verbose`, `--targets LIST` (default `bulwark`; controls the
+remaining-findings report, `fix` still applies Bulwark autofixes).
+
+## Email-client compatibility targets
+
+`--targets` selects which profiles to check. The default `bulwark` preserves
+the original behavior; provider targets add caniemail-backed warnings:
+
+| Target | Client |
+| --- | --- |
+| `gmail` | Gmail (web, iOS, Android) |
+| `outlook` | Outlook (Windows desktop, Windows Mail, macOS, Outlook.com, iOS, Android) |
+| `apple-mail` | Apple Mail / iCloud (macOS, iOS) |
+| `yahoo` | Yahoo Mail |
+| `samsung-email` | Samsung Email (Android) |
+| `thunderbird` | Thunderbird (Windows, macOS) |
+| `protonmail` | Proton Mail |
+| `fastmail` | Fastmail (web) |
+
+`--targets` accepts a comma-separated list; `all` means `bulwark` plus all
+eight provider targets. Aliases `icloud`/`apple` → `apple-mail` and
+`office365`/`o365`/`outlook.com` → `outlook` are accepted, and any other
+caniemail client ID (for example `gmx`, `aol`, `hey`) can be passed directly.
+
+```sh
+# Provider checks only
+bwcheck check --targets gmail,outlook templates/
+
+# Bulwark checks plus provider checks
+bwcheck check --targets bulwark,gmail,outlook,apple-mail templates/
+
+# Everything
+bwcheck check --targets all templates/
+```
+
+Provider rules are **warnings and are not autofixed** — rewriting unsupported
+CSS safely requires a layout decision, so `fix` stays deterministic and
+Bulwark-focused:
+
+- `C001` — a CSS feature (for example `display: flex`, `position`, `transform`,
+  CSS variables, gradients, `@media`) is unsupported or partially supported by
+  a selected client. The message names the affected client and platforms and
+  links the caniemail feature slug in brackets.
+- `C002` — an HTML element/attribute (`<video>`, `<audio>`, `<picture>`,
+  `<svg>`, `srcset`, `<style>`, input types, `popover`, `loading`, etc.) is
+  unsupported or partial.
+- `G001` — Gmail clipping heuristic: the HTML source exceeds Gmail's ~102 KB
+  threshold (102,400 bytes). This is a size heuristic, not a render test.
+- `O001` — CSS `background-image` is ignored by Outlook on Windows desktop and
+  no VML fallback (`<v:rect>` / `<v:fill>`) was found in the document.
+
+Each compatibility finding carries `targets` (affected client IDs) and
+`feature` (caniemail slug) in JSON output, and reports list the resolved
+`targets`.
+
+Caveats: the matrix comes from the vendored caniemail snapshot
+(<https://www.caniemail.com/api/data.json>, last update 2026-09-16; MIT
+license, see [`internal/emailcheck/data/`](internal/emailcheck/data/)). It
+reflects documented feature support, not live rendering in every client
+version; caniemail itself updates as clients change. Use it to catch likely
+problems early, not as a replacement for sending a test email.
 
 ## Rules
 
@@ -95,6 +162,10 @@ Exit codes:
 | B007 | warning | Adjacent button cells with no spacer | Inserts `<td width="12">&nbsp;</td>` between them |
 | B008 | error | Unclosed/misnested tags (symptom of pasted or merged markup) | Normalizes through an HTML5 parser. **Cannot recover missing content** |
 | B009 | warning | Exact duplicate CTA links/buttons (same href + text), common after a merged paste | Not autofixed; review and delete the extra copy |
+| C001 | warning | CSS feature unsupported/partial in a selected email-client target (requires `--targets`) | Not autofixed |
+| C002 | warning | HTML element/attribute unsupported/partial in a selected target (requires `--targets`) | Not autofixed |
+| G001 | warning | Gmail ~102 KB clipping heuristic (requires `gmail` target) | Not autofixed |
+| O001 | warning | Outlook Windows `background-image` without VML fallback (requires `outlook` target) | Not autofixed |
 
 ## Autofix notes
 
@@ -130,10 +201,12 @@ jobs:
         with:
           paths: emails/ templates/   # files or directories, space-separated
           fail-on: warning            # warning, error, or none
+          targets: bulwark,gmail,outlook  # optional; default "bulwark"
 ```
 
 Inputs: `paths` (default `.`), `fail-on` (default `warning`), `format` (`text`
-or `json`), `fix` (`true` to rewrite files in place before checking).
+or `json`), `fix` (`true` to rewrite files in place before checking),
+`targets` (default `bulwark`; accepts `all` or any provider list).
 
 Notes:
 
@@ -146,6 +219,34 @@ Notes:
 - `check` exits 1 when findings meet `fail-on`. Use `fail-on: error` to block
   only on structural or forbidden-element errors (B001 body elements and B008),
   or `fail-on: none` to report without failing.
+
+### pre-commit hooks
+
+The repo ships [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) with two
+hooks: `bwcheck` (check staged HTML files; default `bulwark` targets) and
+`bwcheck-fix` (manual-stage autofix). Add to your `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/kuyacarlo/bulwark-email-check
+    rev: v1.2.0
+    hooks:
+      - id: bwcheck
+        args: ["--targets", "bulwark,gmail,outlook", "--fail-on", "warning"]
+      # Optional: run autofixes on demand:
+      # pre-commit run bwcheck-fix --all-files
+      - id: bwcheck-fix
+```
+
+Then run `pre-commit install` once and `pre-commit run --all-files` to test.
+Without the framework, a plain `.git/hooks/pre-commit` works too:
+
+```sh
+#!/bin/sh
+files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.html?$' || true)
+[ -z "$files" ] && exit 0
+printf '%s\n' "$files" | xargs -r bwcheck check --fail-on warning --targets bulwark
+```
 
 ### Use the CLI directly
 
@@ -160,7 +261,8 @@ Notes:
 ## CI/CD
 
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml): format, vet, `go test
-  -race`, build, strict self-check of the clean fixture, fixture fix/re-check
+  -race` (including provider-target, clean-`all`, and pre-commit manifest
+  tests), build, strict self-check of the clean fixture, fixture fix/re-check
   regression, and JSON output smoke test.
 - [`.github/workflows/release.yml`](.github/workflows/release.yml): on version
   tags (`vX.Y.Z`) it tests, cross-compiles linux/darwin/windows amd64+arm64
@@ -169,6 +271,8 @@ Notes:
   created in the web UI. It also builds and pushes the multi-arch container
   image to `ghcr.io/kuyacarlo/bulwark-email-check`.
 - [`action.yml`](action.yml): reusable composite GitHub Action.
+- [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml): pre-commit framework hooks
+  (`bwcheck`, `bwcheck-fix`).
 - [`.github/dependabot.yml`](.github/dependabot.yml): weekly Go module,
   Actions, and Docker base image updates.
 
@@ -191,7 +295,10 @@ templates this tool was built from:
 - `org-partnership-bulwark-safe.html` — cleaned org template; structurally
   valid, but its buttons are still styled `<a>` inside a `<p>` (B006). `fix`
   wraps them into table-based button cells with a spacer.
-- `clean-minimal.html` — minimal fixture that passes with zero findings.
+- `clean-minimal.html` — minimal fixture that passes with zero findings (for
+  Bulwark and for all provider targets).
+- `provider-issues.html` — email-client compatibility fixture: flex/grid,
+  position, `@media`, `<style>`, `<video>`, and CSS `background-image`.
 
 Note: the takeaways document names `freestack-outreach-email-fixed.html` and
 `freestack-partnership-bulwark-safe.html`; neither file exists in the original
